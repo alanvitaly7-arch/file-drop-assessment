@@ -7,6 +7,8 @@ support 300 customers in 18 months.
 
 ## 1. Assumptions and open questions
 
+**What are we assuming, and what would change if those assumptions were wrong?**
+
 | Assumption | If it changes |
 | --- | --- |
 | Standard customers can share a regional cluster and RDS instance while keeping separate databases and file storage. | Use dedicated infrastructure when a contract requires it. |
@@ -15,6 +17,8 @@ support 300 customers in 18 months.
 | We can support the current monthly release and the two previous versions. | Test compatibility across those versions and agree on a deadline for urgent security fixes. |
 
 ## 2. Proposed design
+
+**How can two engineers run 300 isolated customer instances across the EU and US, meet both banks’ requirements, and support customers up to two releases behind?**
 
 Start with one shared EKS cluster in the EU and one in the US as demand
 requires. Reuse the existing cluster if it meets the placement requirements.
@@ -91,6 +95,8 @@ region and bank deployments as customers need them, and test the large
 tier before using it broadly.
 
 ## 3. Alternatives considered
+
+**Which options did we consider, and why did we choose a different approach?**
 
 | Option | Why we would defer it |
 | --- | --- |
