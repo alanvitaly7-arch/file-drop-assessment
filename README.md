@@ -26,10 +26,17 @@ through `kubectl --context filedrop-filedrop -n filedrop port-forward svc/filedr
 
 ## Live verification
 
-File Drop ran on standard EKS in Stockholm with two managed workers, private
-RDS PostgreSQL, ECR and an encrypted 10 GiB EBS gp3 volume. The health and
-readiness endpoints passed. An uploaded file appeared in the listing and
-downloaded byte-for-byte before and after a pod restart.
+The clean-room test started from the GitHub checkout and fresh Terraform state
+in Stockholm. The test stack used distinct AWS resource names so it could run
+alongside the original. The following checks passed in AWS.
+
+| Check | Pass criteria |
+| --- | --- |
+| Infrastructure | Terraform creates the stack from empty state. A second plan reports no changes. |
+| Rollout and storage | The Deployment has one available replica, the EBS CSI add-on is active, and the 10 GiB claim is bound. |
+| Health | `/healthz` and `/readyz` both return HTTP 200. |
+| Upload and retrieval | Upload returns a file ID, the listing includes that ID, and the downloaded bytes match the original. |
+| Persistence | After replacing the pod, the same ID is still listed and its downloaded bytes still match. |
 
 To repeat the smoke test, keep the port-forward open and run these commands
 from a second terminal:
@@ -65,7 +72,10 @@ reproducible, traceable to a commit, and easy to roll back.
    reach the restricted EKS endpoint. Wait for Kubernetes readiness and run
    an upload/download smoke test. Require approval before deploying to
    production, then roll out in batches while keeping each tenant pinned
-   to its chosen version.
+   to its chosen version. Gate promotion on the checks above. Run the
+   pod-replacement test in staging, and run health and file round-trip checks
+   after each production batch. Stop promotion on a failed check and retain
+   rollout events and application logs for diagnosis.
 4. **Roll back safely.** Record the last working digest for each environment
    or tenant. If a rollout fails, pause promotion and redeploy that digest
    when the database schema is still compatible. Test schema migrations
