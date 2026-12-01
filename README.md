@@ -128,6 +128,21 @@ reproducible, traceable to a commit, and easy to roll back.
    app releases can run independently.
 
 
+### Rehearse a zone outage
+
+With two engineers, start by automating EBS snapshots and recording the
+matching PostgreSQL recovery point. Rehearse restoring both in a healthy
+zone, verify a sample of uploaded files against the restored database, and
+measure downtime and data loss. Use those results to set recovery expectations
+with customers.
+
+Keeping the service online through a zone outage costs more. It requires
+regional file storage, app replicas in more than one zone, and Multi-AZ
+PostgreSQL. Use that setup for customers whose availability requirements
+justify the extra AWS spend and operational work. Keep the simpler
+backup-and-restore approach where a recovery window is acceptable. See the
+[SaaS recovery plan](DESIGN.md#when-a-node-or-zone-fails).
+
 ### Upload reliability
 
 The current app writes file bytes under a generated UUID before committing
