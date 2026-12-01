@@ -48,3 +48,29 @@ cmp smoke-input.txt smoke-output.txt
 Restart the deployment with `kubectl --context filedrop-filedrop -n filedrop rollout restart deployment/filedrop`.
 Wait for the rollout, reopen the port-forward, and repeat the download and
 comparison using the same ID.
+
+## Next steps
+
+Automate versioned deployments with GitHub Actions so each release is
+reproducible, traceable to a commit, and easy to roll back.
+
+1. **Validate pull requests.** Run the app against PostgreSQL 16, exercise
+   upload, listing, and download, and validate the Terraform and Kubernetes
+   configuration. Catch deployment errors before publishing an image.
+2. **Build once per version.** On a version tag such as `v1.2.0`, build the
+   Linux AMD64 image and push it to ECR with an immutable tag. Record its
+   digest and promote that same digest through every environment and tenant.
+3. **Deploy and verify.** Deploy the digest to staging first. Use GitHub OIDC
+   to assume a scoped AWS role and run the deployment from a runner that can
+   reach the restricted EKS endpoint. Wait for Kubernetes readiness and run
+   an upload/download smoke test. Require approval before deploying to
+   production, then roll out in batches while keeping each tenant pinned
+   to its chosen version.
+4. **Roll back safely.** Record the last working digest for each environment
+   or tenant. If a rollout fails, pause promotion and redeploy that digest
+   when the database schema is still compatible. Test schema migrations
+   separately across the supported versions.
+5. **Keep infrastructure changes separate.** For Terraform changes, save a
+   plan for review and apply it through a protected workflow. Use encrypted
+   remote state with locking so infrastructure changes are reviewable and
+   app releases can run independently.
