@@ -67,6 +67,27 @@ that each authenticated customer can still upload and retrieve its own files.
 
 Keep each bank's workload, databases, volumes, snapshots, encryption keys and customer-data logs in its approved country. Place the first bank in a provider-operated stack in its approved country, with dedicated workload and data resources. For the bank that owns its AWS account, deploy the same template into a dedicated VPC, cluster and database in that account. Use a narrowly scoped role trusted by the GitHub job with OIDC, subject to bank approval, or run deployment jobs under the bank's control. Keep infrastructure state and customer secrets in the approved account and region. Disable cross-region retention or replication unless the destination is approved.
 
+### Shared responsibility
+
+For standard tenants and the bank on provider-operated infrastructure, our
+platform team owns the AWS account and day-to-day operations. For the
+bank-owned deployment, agree the operating boundary before onboarding and
+record who approves changes, who responds to incidents, and who can restore
+the service.
+
+| Area | AWS | File Drop platform team | Customer or bank |
+| --- | --- | --- | --- |
+| Infrastructure and access | Operates the underlying cloud and the managed EKS and RDS service infrastructure. | Configures networking, cluster access, workload identities, tenant isolation, encryption, and logging. Maintains worker nodes, add-ons, and app images. Schedules managed-service version upgrades. | Each customer manages its users and grants. The bank that owns its AWS account controls account access, organization policies, key administration, and any delegation to our team. |
+| Releases | Provides the managed services used by the deployment. | Builds and tests each version, manages version pins and rollout waves, handles migrations, and owns rollback. | Chooses its supported release window. The account-owning bank approves or runs deployments through its own change process if it retains that authority. |
+| Data, backups, and recovery | Provides storage, encryption, and backup capabilities. | Configures retention and backups for both file contents and metadata. Tests restores and checks consistency before reopening writes. | Agrees residency, retention, recovery point, and recovery time requirements. The account-owning bank approves backup locations and authorizes restore access in its account. |
+| Monitoring and incidents | Helps diagnose AWS service incidents through AWS Support. | Monitors the application and tenant boundaries, leads app and platform incident response, and provides impact and recovery updates. | Reports customer-side issues and supplies an escalation contact. The account-owning bank leads account-level incidents and coordinates any customer or regulator notifications assigned to it by contract. |
+
+For the account-owning bank, choose either a bank-run deployment workflow or
+a narrowly scoped role it can revoke. Agree an escalation route and a
+time-limited emergency access process. Rehearse a release and a restore
+together before going live. Apply each bank's residency rules to file data,
+database records, backups and logs containing customer data.
+
 ### Storage and scale
 
 Start with Part 1's EBS volume and one app replica per tenant. Scale by adding independent tenant deployments, then add regional capacity as measured utilization grows. Allocate gp3 capacity and throughput per tenant and alert on free space before the PVC fills. The volume constrains rescheduling to its AZ. At 300 customers, budget for about 270 small tenants and 30 large tenants. If all 30 large tenants reach 2 TB, they account for about 60 TB of primary file data before backups. Forecast per-region pod and IP capacity, EBS attachments, database connections and storage costs before each onboarding wave. Keep large tenants on a separate node pool when measured load can crowd out standard tenants.
