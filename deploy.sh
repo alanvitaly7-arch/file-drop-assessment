@@ -16,7 +16,7 @@ kube=(kubectl --context "filedrop-$cluster")
 if ! aws ecr describe-images --region "$region" --repository-name "${repository#*/}" \
     --image-ids "imageTag=$tag" >/dev/null 2>&1; then
     aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repository%%/*}"
-    docker buildx build --platform linux/amd64,linux/arm64 --tag "$image" --push .
+    docker buildx build --platform linux/amd64 --tag "$image" --push .
 fi
 
 "${kube[@]}" create namespace filedrop --dry-run=client -o yaml | "${kube[@]}" apply -f -

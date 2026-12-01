@@ -14,7 +14,8 @@ terraform plan -out=filedrop.tfplan
 
 Review the saved plan before approving any apply. After an approved apply,
 run `bash deploy.sh <unique-image-tag>` from a machine with Docker Buildx,
-kubectl, AWS CLI, and access to the Kubernetes API. The service is reachable
+kubectl, AWS CLI, and access to the Kubernetes API. The script builds a Linux
+AMD64 image for the managed t3.medium workers. The service is reachable
 through `kubectl --context filedrop-filedrop -n filedrop port-forward svc/filedrop 8080:8080`.
 
 
