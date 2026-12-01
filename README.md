@@ -168,3 +168,11 @@ can return the original file ID. Write to a temporary path and publish complete
 bytes atomically, then reconcile stale uploads by comparing filesystem entries
 with database records. Validate the recovery path with a deliberately
 interrupted upload and a retry using the same key.
+
+### Security Validation and Penetration Testing
+
+- Conduct OWASP-based penetration testing of the upload and download endpoints.
+- Assess risks related to malicious file uploads, path traversal, and resource exhaustion.
+- Validate tenant isolation through Kubernetes NetworkPolicies and IAM least-privilege permissions.
+- Integrate container image vulnerability scanning into the CI/CD pipeline.
+- Automate security regression tests to prevent previously identified vulnerabilities from being reintroduced in subsequent releases.
