@@ -50,9 +50,8 @@ already in ECR.
 
 ## Live verification
 
-We deployed from a fresh GitHub checkout and empty Terraform state in
-Stockholm. The test stack used different AWS resource names so it could run
-alongside the original. These checks passed:
+We verified the deployment in the assessment AWS account in Stockholm using
+a fresh GitHub checkout and empty Terraform state. These checks passed:
 
 | Check | Pass criteria |
 | --- | --- |
