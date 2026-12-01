@@ -80,6 +80,23 @@ Restart the deployment with `kubectl --context filedrop-filedrop -n filedrop rol
 Wait for the rollout, reopen the port-forward, and repeat the download and
 comparison using the same ID.
 
+## Edge cases and recovery
+
+The pod-replacement test passed on AWS. The failure scenarios below were
+reviewed against the application and manifests and still need fault-injection
+tests.
+
+| Scenario | Current behavior | Response |
+| --- | --- | --- |
+| Replacement pod fails to become ready | With one replica and the `Recreate` strategy, the old pod has already stopped. The Service has no ready endpoint until a pod becomes ready. | Check rollout events, probes, logs and EBS attachment. Redeploy the last working image when its schema is compatible. Keep the existing PVC. |
+| A node fails or its Availability Zone is unavailable | A replacement pod can remount the EBS volume on a suitable node in the same AZ. An AZ outage can make the files unavailable even if another AZ has healthy workers. | For a node failure, verify replacement capacity in the same AZ. For a sustained AZ outage, restore files and matching metadata from a coordinated recovery point. Use regional storage when the customer's recovery objectives require cross-AZ access. |
+| PostgreSQL is unreachable | Readiness returns 503 while liveness can still return 200. Kubernetes stops sending new Service traffic to the unready pod. An in-flight upload can still fail after writing its bytes. | Check RDS health, database connectivity and credentials. Confirm readiness and a new upload/download after recovery, then reconcile any incomplete uploads. |
+| Upload fails after writing a file, or the client times out | Bytes are written before metadata is committed. A failed commit can leave an orphan, and a retry can create a duplicate if the original commit succeeded. | Check for the original UUID in PostgreSQL before deleting bytes. Add an idempotency key and reconciliation as described below. |
+| The volume fills during an upload | A write can fail and leave a partial file. App readiness only checks whether the directory is writable. | Alert on free space and expand the PVC when capacity is available. Verify the app can write again, reconcile partial files and add upload size limits for production. |
+
+For shared-cluster scenarios such as noisy neighbors, a cross-tenant access
+attempt, or a customer-specific restore, see the [SaaS design](DESIGN.md).
+
 ## Next steps
 
 Automate versioned deployments with GitHub Actions so each release is
