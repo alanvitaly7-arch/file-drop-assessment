@@ -1,0 +1,58 @@
+# File Drop SaaS platform
+
+## 1. Assumptions and open questions
+
+| Assumption | What changes if it is wrong |
+| --- | --- |
+| Standard contracts allow dedicated workloads, databases and volumes on shared regional infrastructure. | Move customers requiring a dedicated cluster or account to the isolated deployment model used for the bank. |
+| Each bank has an approved in-country AWS region with EKS, RDS and sufficient capacity. Residency covers file bytes, metadata, backups and logs containing customer data. | Confirm scope and approved regions before onboarding. If AWS lacks an approved in-country footprint, agree a compliant hosting option before committing. |
+| Brief maintenance windows are acceptable for small tenants. Recovery objectives and upload performance targets are still open. | Agree downtime, recovery point and recovery time with customers. Tighter AZ availability would require regional storage and Multi-AZ database failover, with restore drills against the agreed objectives. |
+| 2 TB refers to total tenant storage. Peak concurrency, individual file sizes and traffic distribution are unknown. | Measure upload size, concurrency, disk throughput, DB connections and node utilization on current deployments. Validate the large tier with representative concurrent uploads and downloads before migration. |
+| Versions N, N−1 and N−2 can coexist, and supported sequential upgrades can be tested. | Increase compatibility testing or limit the supported upgrade paths explicitly. Agree how urgent security patches affect version holds. |
+
+## 2. Proposed design
+
+Use a shared EKS cluster per supported region for standard tenants. Expand from the existing cluster by reusing one deployment template. Each tenant gets its own namespace, Deployment, Service, credentials, PostgreSQL database and file volume. Small tenants can share a regional RDS instance while keeping separate databases and login roles. Place high-load tenants on dedicated RDS instances and dedicated compute where measurements show contention or the contract requires it.
+
+```mermaid
+flowchart LR
+    Client["Tenant client"] --> Edge["Regional HTTPS ingress"]
+    subgraph Cluster["Regional EKS cluster"]
+        Edge --> App["File Drop in tenant namespace"]
+        App --> Volume["Tenant file volume"]
+    end
+    App --> DB["Tenant PostgreSQL database"]
+    Git["GitHub tenant inventory"] --> App
+    Git --> DB
+```
+
+Ingress routes each tenant hostname to its own Service. Before production, enforce the customer access model at the ingress or application boundary. Give each deployment namespace its own service account, secrets and default-deny network policies with explicit ingress, DNS and database allowances. Enforce resource quotas so one tenant cannot consume all shared compute. On shared RDS, revoke default cross-database connect rights, use one database role per tenant and cap connections. Verify isolation with test credentials from another tenant.
+
+Keep each bank's workload, databases, volumes, snapshots, encryption keys and customer-data logs in its approved country. For the bank that owns its AWS account, deploy the same template into a dedicated VPC, cluster and database in that account. Use a narrowly scoped role trusted by the GitHub job with OIDC, subject to bank approval, or run deployment jobs under the bank's control. Keep infrastructure state and customer secrets in the approved account and region. Disable cross-region retention or replication unless the destination is approved.
+
+### Storage and scale
+
+Start with Part 1's EBS volume and one app replica per tenant. Scale by adding independent tenant deployments, then add regional capacity as measured utilization grows. Allocate gp3 capacity and throughput per tenant and alert on free space before the PVC fills. The volume constrains rescheduling to its AZ. Resource quotas and database connection budgets matter as much as CPU at 300 tenants. Keep large tenants on a separate node pool with dedicated capacity when they could crowd out standard tenants.
+
+Use regional EFS for large tenants that need multiple application replicas or cross-AZ storage access, after testing throughput and latency against real file sizes. Keep a separate filesystem for each large tenant on this tier. Move schema initialization into a one-time release step before running multiple replicas. Fix upload size limits and pagination before high traffic makes multipart spooling and the unbounded file list expensive. Increase replica counts only after confirming storage and database capacity.
+
+### Provisioning and releases
+
+Keep customer configuration in GitHub with a tenant ID, placement, tier, immutable image reference and upgrade policy. A pull request creates or updates that desired state. GitHub Actions assumes an AWS role via OIDC, runs Terraform for regional infrastructure and tenant dependencies, then applies the rendered Kubernetes manifests. Keep remote encrypted state per region and per isolated account, with state locking and a workflow concurrency group per Terraform state. Run smoke tests on onboarding and upgrades. Store secret values in each deployment account.
+
+Build each monthly version once. Upgrade an internal instance and a small customer cohort first, then roll out in batches. Pin tenants at N, N−1 or N−2 as agreed, and track the next required upgrade date. Use a separate migration step and compatible schema changes across supported versions. Test N−2 to N via the supported migration sequence. Revert the image on failed application checks if the schema remains compatible. Treat incompatible migrations as planned maintenance with a tested recovery procedure.
+
+### Operate and migrate
+
+Track errors and latency for upload, download and list, plus free disk, DB connections and failed backups. Route actionable regional alerts to the two engineers and include the affected tenant ID. Use RDS point-in-time recovery and per-volume backups. File bytes and metadata can drift across independent backup times. For a consistent recovery point, quiesce writes for a coordinated backup, record the recovery points together and verify file IDs against restored metadata before reopening traffic. On shared RDS, restore to a temporary instance and extract the affected tenant's database. Rehearse a small-tenant restore and a large-tenant transfer before agreeing recovery commitments.
+
+First automate and verify one small deployment. Migrate the 15 existing customers in waves with a backup, a short write freeze for the final data sync, and a check of metadata plus sampled file contents before traffic switches. Bring the bank and large-tenant paths online as contracts and measurements justify them.
+
+## 3. Alternatives considered
+
+| Alternative | Decision |
+| --- | --- |
+| Cluster and RDS instance per customer | Stronger infrastructure isolation, with 300 control planes, patch cycles and database instances for two engineers to operate. Reserve dedicated infrastructure for contractual isolation and demonstrated load. |
+| Regional EFS for every tenant immediately | Eases cross-AZ operation but introduces a new performance profile and cost model. Keep the EBS path for small tenants with acceptable recovery windows and test EFS for the large tier. |
+| S3 for file contents now | Removes the AZ-bound filesystem and may suit future traffic. It requires changing upload, download and recovery semantics. Revisit when measurements or availability objectives justify that work. |
+| Build a customer-facing provisioning portal | Git-backed onboarding and release changes are sufficient for a two-engineer team at this stage. Revisit once onboarding volume or support requests expose a specific bottleneck. |

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: filedrop
+  namespace: filedrop
+spec:
+  selector:
+    app: filedrop
+  ports:
+    - port: 8080
+      targetPort: http

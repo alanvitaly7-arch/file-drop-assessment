@@ -1,0 +1,9 @@
+terraform.tfvars
+*.terraform/*
+*.tfstate
+*.tfstate.*
+*.auto.tfvars
+plan.out
+plan2.out
+.idea
+.terraform.lock.hcl
