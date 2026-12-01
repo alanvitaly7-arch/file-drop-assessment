@@ -50,9 +50,9 @@ already in ECR.
 
 ## Live verification
 
-The clean-room test started from the GitHub checkout and fresh Terraform state
-in Stockholm. The test stack used distinct AWS resource names so it could run
-alongside the original. The following checks passed in AWS.
+We deployed from a fresh GitHub checkout and empty Terraform state in
+Stockholm. The test stack used different AWS resource names so it could run
+alongside the original. These checks passed:
 
 | Check | Pass criteria |
 | --- | --- |
@@ -82,20 +82,21 @@ comparison using the same ID.
 
 ## Edge cases and recovery
 
-The pod-replacement test passed on AWS. The failure scenarios below were
-reviewed against the application and manifests and still need fault-injection
-tests.
+We replaced the app pod on AWS and confirmed that the same file was still
+available. We reviewed the failure scenarios below against the code and
+Kubernetes configuration. We still need to simulate those failures.
 
 | Scenario | Current behavior | Response |
 | --- | --- | --- |
 | Replacement pod fails to become ready | With one replica and the `Recreate` strategy, the old pod has already stopped. The Service has no ready endpoint until a pod becomes ready. | Check rollout events, probes, logs and EBS attachment. Redeploy the last working image when its schema is compatible. Keep the existing PVC. |
-| A node fails or its Availability Zone is unavailable | A replacement pod can remount the EBS volume on a suitable node in the same AZ. An AZ outage can make the files unavailable even if another AZ has healthy workers. | For a node failure, verify replacement capacity in the same AZ. For a sustained AZ outage, restore files and matching metadata from a coordinated recovery point. Use regional storage when the customer's recovery objectives require cross-AZ access. |
+| The worker node fails | The EBS disk still exists. Kubernetes can start a new pod and attach the disk to a healthy worker in the same zone. | Check that the node group can supply a worker in that zone. Once the pod is ready, download a known file to confirm recovery. |
+| The whole zone is unavailable, or the disk is lost | A worker in another zone cannot attach the original disk. Recovery depends on the backups. | Restore the disk snapshot to a new volume in a healthy zone. Use the matching database recovery point, verify files against their metadata, and reopen traffic once those checks pass. |
 | PostgreSQL is unreachable | Readiness returns 503 while liveness can still return 200. Kubernetes stops sending new Service traffic to the unready pod. An in-flight upload can still fail after writing its bytes. | Check RDS health, database connectivity and credentials. Confirm readiness and a new upload/download after recovery, then reconcile any incomplete uploads. |
 | Upload fails after writing a file, or the client times out | Bytes are written before metadata is committed. A failed commit can leave an orphan, and a retry can create a duplicate if the original commit succeeded. | Check for the original UUID in PostgreSQL before deleting bytes. Add an idempotency key and reconciliation as described below. |
 | The volume fills during an upload | A write can fail and leave a partial file. App readiness only checks whether the directory is writable. | Alert on free space and expand the PVC when capacity is available. Verify the app can write again, reconcile partial files and add upload size limits for production. |
 
-For shared-cluster scenarios such as noisy neighbors, a cross-tenant access
-attempt, or a customer-specific restore, see the [SaaS design](DESIGN.md).
+The [SaaS design](DESIGN.md#when-a-node-or-zone-fails) explains who handles
+recovery and when a customer needs storage that can work across zones.
 
 ## Next steps
 

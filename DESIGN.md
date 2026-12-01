@@ -1,8 +1,8 @@
 # File Drop SaaS platform
 
-Keep File Drop single-tenant at the application and data layers. Share the
-underlying infrastructure for standard customers, and automate deployment
-before expanding from 15 manually managed customers to 300 in 18 months.
+Give each customer their own File Drop instance, database and file storage.
+Share AWS infrastructure where customer contracts allow it. Automate
+deployments before growing from 15 customers to 300 in 18 months.
 
 ## 1. Assumptions and open questions
 
@@ -16,7 +16,7 @@ before expanding from 15 manually managed customers to 300 in 18 months.
 
 ## 2. Proposed design
 
-Use one shared EKS cluster per supported region for standard tenants. The initial regional footprint is one EU region and one US region, brought online as customers need them. Reuse the existing cluster if it meets the placement and isolation requirements. Use one deployment template across regions and customer accounts. Each tenant gets its own namespace, Deployment, Service, credentials, PostgreSQL database and file volume. Small tenants can share a regional RDS instance while keeping separate databases and login roles. Place high-load tenants on dedicated RDS instances and dedicated compute where measurements show contention or the contract requires it.
+Use a shared EKS cluster in each region serving standard customers. Start with one region in the EU and one in the US as demand requires. Reuse the existing cluster if it meets the placement and isolation requirements. Use one deployment template across regions and customer accounts. Each tenant gets its own namespace, Deployment, Service, credentials, PostgreSQL database and file volume. Small tenants can share a regional RDS instance while keeping separate databases and login roles. Place high-load tenants on dedicated RDS instances and dedicated compute where measurements show contention or the contract requires it.
 
 ```mermaid
 flowchart LR
@@ -53,9 +53,9 @@ Service. Match the authenticated tenant to the hostname before forwarding.
 Scope deployment permissions to the target namespace and give app service
 accounts no Kubernetes API permissions by default.
 
-Enforce default-deny network policies with explicit allowances for the ingress
-controller, DNS and the tenant database, using a CNI that enforces those
-policies. Apply resource quotas and limits per namespace. On shared RDS, give
+Block network traffic by default. Allow the ingress controller to reach the
+app, and allow the app to reach DNS and its own database. Use a Kubernetes
+network plugin that enforces these rules. Set CPU and memory limits per tenant. On shared RDS, give
 each app its own database role, revoke default cross-database connection
 rights, and cap connections. Keep file storage on the tenant's own PVC.
 Namespaces share the cluster's control plane and, for standard tenants, its
@@ -90,19 +90,51 @@ database records, backups and logs containing customer data.
 
 ### Storage and scale
 
-Start with Part 1's EBS volume and one app replica per tenant. Scale by adding independent tenant deployments, then add regional capacity as measured utilization grows. Allocate gp3 capacity and throughput per tenant and alert on free space before the PVC fills. The volume constrains rescheduling to its AZ. At 300 customers, budget for about 270 small tenants and 30 large tenants. If all 30 large tenants reach 2 TB, they account for about 60 TB of primary file data before backups. Forecast per-region pod and IP capacity, EBS attachments, database connections and storage costs before each onboarding wave. Keep large tenants on a separate node pool when measured load can crowd out standard tenants.
+Start with one app replica and one EBS volume per standard customer. Grow
+by adding tenant deployments and increasing regional capacity as needed. At
+300 customers, roughly 30 could be large. At 2 TB each, those 30 could use
+about 60 TB before backups. Check worker capacity, subnet IPs, disk
+attachments, database connections and cost before each onboarding wave.
+Give heavy workloads dedicated worker capacity if they crowd out other
+customers.
 
-Use regional EFS for large tenants that need multiple application replicas or cross-AZ storage access, after testing throughput and latency against real file sizes. Keep a separate filesystem for each large tenant on this tier. Move schema initialization into a one-time release step before running multiple replicas. Fix upload size limits and pagination before high traffic makes multipart spooling and the unbounded file list expensive. Increase replica counts only after confirming storage and database capacity.
+Use regional EFS for customers that need their app to keep serving across
+zone failures, or that need several app replicas to share the same files.
+Benchmark upload and download performance before committing to this tier.
+Give each customer on it a separate filesystem. Pair it with Multi-AZ
+PostgreSQL and app replicas spread across zones if the target is to keep
+serving during a zone outage. Test that setup under a simulated failure.
+Before adding replicas, run schema changes once per release, limit upload
+sizes, and paginate the file listing.
+
+### When a node or zone fails
+
+- **One worker fails.** The disk can still be attached in its original
+  Availability Zone. Kubernetes replaces the pod once a healthy worker in
+  that zone has room. Keep spare capacity or make sure the worker pool can
+  add a node there.
+- **The zone goes down or the disk is lost.** A worker in another zone cannot
+  mount the original EBS disk. For standard tenants, restore a new volume from
+  a snapshot in a healthy zone. Recover PostgreSQL to the matching recovery
+  point if needed, verify that file IDs and bytes agree with the database,
+  then reopen traffic. If the original zone comes back during recovery,
+  keep writes on one instance to avoid two competing copies.
+- **Two engineers can operate this with one recovery procedure.** Automate
+  snapshots, database backups and alerts. During an incident, one engineer
+  runs the recovery and the other verifies the data and updates the customer.
+  Rehearse a restore and measure how long it takes. If the measured downtime
+  or data loss misses a customer's targets, move that customer to the
+  regional tier before promising those targets.
 
 ### Provisioning and releases
 
-Keep customer configuration in GitHub with a tenant ID, placement, tier, immutable image reference and upgrade policy. A pull request creates or updates that desired state. GitHub Actions assumes an AWS role via OIDC, runs Terraform for regional infrastructure and tenant dependencies, then applies the rendered Kubernetes manifests. Keep remote encrypted state per region and per isolated account, with state locking and a workflow concurrency group per Terraform state. Run smoke tests on onboarding and upgrades. Pause a rollout wave when error rates or latency exceed its agreed baseline, and keep the affected tenants on their last known-good version while investigating. Store secret values in each deployment account.
+Keep one record per customer in GitHub. It says where the customer runs, which tier they use, which image they run, and when they can upgrade. Review changes in a pull request. GitHub Actions assumes an AWS role via OIDC, runs Terraform for regional infrastructure and tenant dependencies, then applies the rendered Kubernetes manifests. Keep remote encrypted state per region and per isolated account, with state locking and a workflow concurrency group per Terraform state. Run smoke tests on onboarding and upgrades. Pause a rollout wave when error rates or latency exceed its agreed baseline, and keep the affected tenants on their last known-good version while investigating. Store secret values in each deployment account.
 
-Build each monthly version once. Upgrade an internal instance and a small customer cohort first, then roll out in batches. Pin tenants at N, N−1 or N−2 as agreed, and track the next required upgrade date. Use a separate migration step and compatible schema changes across supported versions. Test N−2 to N via the supported migration sequence. Revert the image on failed application checks if the schema remains compatible. Treat incompatible migrations as planned maintenance with a tested recovery procedure.
+Build each monthly release once. Test it internally, upgrade a few customers, then roll it out in batches. Pin tenants at N, N−1 or N−2 as agreed, and track the next required upgrade date. Use a separate migration step and compatible schema changes across supported versions. Test N−2 to N via the supported migration sequence. Revert the image on failed application checks if the schema remains compatible. Treat incompatible migrations as planned maintenance with a tested recovery procedure.
 
 ### Operate and migrate
 
-Track errors and latency for upload, download and list, plus free disk, DB connections and failed backups. Route actionable regional alerts to the two engineers and include the affected tenant ID. Use RDS point-in-time recovery and per-volume backups. File bytes and metadata can drift across independent backup times. For a consistent recovery point, quiesce writes for a coordinated backup, record the recovery points together and verify file IDs against restored metadata before reopening traffic. On shared RDS, restore to a temporary instance and extract the affected tenant's database. Rehearse a small-tenant restore and a large-tenant transfer before agreeing recovery commitments.
+Monitor errors and response times for upload, download and listing. Also track disk space, database connections and failed backups. Include the customer ID in alerts so either engineer can identify who is affected. Use RDS point-in-time recovery and per-volume backups. File bytes and metadata can drift across independent backup times. For a consistent recovery point, quiesce writes for a coordinated backup, record the recovery points together and verify file IDs against restored metadata before reopening traffic. On shared RDS, restore to a temporary instance and extract the affected tenant's database. Rehearse a small-tenant restore and a large-tenant transfer before agreeing recovery commitments.
 
 1. Automate one small deployment and rehearse its restore. Get one-command deployment and rollback working before adding regions or tiers.
 2. Migrate the 15 existing customers in waves. Back up files and metadata, freeze writes for the final sync, and check file counts and sampled checksums before switching traffic. Keep the old instance read-only while verifying the new one. After the new instance accepts writes, reconcile new data before any rollback.
