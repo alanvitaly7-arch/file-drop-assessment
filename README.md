@@ -107,7 +107,7 @@ Kubernetes configuration. We still need to simulate those failures.
 | Upload fails after writing a file, or the client times out | Bytes are written before metadata is committed. A failed commit can leave an orphan, and a retry can create a duplicate if the original commit succeeded. | Check for the original UUID in PostgreSQL before deleting bytes. Add an idempotency key and reconciliation as described below. |
 | The volume fills during an upload | A write can fail and leave a partial file. App readiness only checks whether the directory is writable. | Alert on free space and expand the PVC when capacity is available. Verify the app can write again, reconcile partial files and add upload size limits for production. |
 
-The [SaaS design](DESIGN.md#when-a-node-or-zone-fails) explains who handles
+The [SaaS design](DESIGN.md#storage-and-failure-recovery) explains who handles
 recovery and when a customer needs storage that can work across zones.
 
 ## Next steps
@@ -153,7 +153,7 @@ regional file storage, app replicas in more than one zone, and Multi-AZ
 PostgreSQL. Use that setup for customers whose availability requirements
 justify the extra AWS spend and operational work. Keep the simpler
 backup-and-restore approach where a recovery window is acceptable. See the
-[SaaS recovery plan](DESIGN.md#when-a-node-or-zone-fails).
+[SaaS recovery plan](DESIGN.md#storage-and-failure-recovery).
 
 ### Upload reliability
 
