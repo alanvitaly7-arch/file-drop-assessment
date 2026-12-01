@@ -20,19 +20,50 @@ Use one shared EKS cluster per supported region for standard tenants. The initia
 
 ```mermaid
 flowchart LR
-    Client["Tenant client"] --> Edge["Regional HTTPS ingress"]
-    subgraph Cluster["Regional EKS cluster"]
-        Edge --> App["File Drop in tenant namespace"]
-        App --> Volume["Tenant file volume"]
+    ClientA["Customer A"] --> Edge["Regional HTTPS ingress"]
+    ClientB["Customer B"] --> Edge
+    subgraph Cluster["Shared regional EKS cluster"]
+        subgraph A["Namespace tenant-a"]
+            AppA["File Drop Service and Deployment"]
+            VolumeA["Customer A PVC"]
+            AppA --> VolumeA
+        end
+        subgraph B["Namespace tenant-b"]
+            AppB["File Drop Service and Deployment"]
+            VolumeB["Customer B PVC"]
+            AppB --> VolumeB
+        end
     end
-    App --> DB["Tenant PostgreSQL database"]
+    Edge -->|"a.example.com"| AppA
+    Edge -->|"b.example.com"| AppB
+    AppA --> DBA["Customer A database and login"]
+    AppB --> DBB["Customer B database and login"]
     Git["GitHub tenant inventory"] --> CI["GitHub Actions"]
-    CI --> App
-    CI --> DB
-    CI --> Bank["Same deployment template in the bank-owned AWS account"]
+    CI -.-> AppA
+    CI -.-> AppB
+    CI -.-> Bank["Bank-owned AWS account"]
 ```
 
-Ingress routes each tenant hostname to its own Service. Before production, enforce the customer access model at the ingress or application boundary. Give each deployment namespace its own service account, secrets and default-deny network policies with explicit ingress, DNS and database allowances. Enforce resource quotas so one tenant cannot consume all shared compute. On shared RDS, revoke default cross-database connect rights, use one database role per tenant and cap connections. Verify isolation with test credentials from another tenant.
+### Namespace and data isolation
+
+Create one namespace per customer, for example `tenant-a` and `tenant-b`.
+Each namespace has its own Service, Deployment, service account, Secret and
+PVC. The ingress maps each authenticated customer hostname to that tenant's
+Service. Match the authenticated tenant to the hostname before forwarding.
+Scope deployment permissions to the target namespace and give app service
+accounts no Kubernetes API permissions by default.
+
+Enforce default-deny network policies with explicit allowances for the ingress
+controller, DNS and the tenant database, using a CNI that enforces those
+policies. Apply resource quotas and limits per namespace. On shared RDS, give
+each app its own database role, revoke default cross-database connection
+rights, and cap connections. Keep file storage on the tenant's own PVC.
+Namespaces share the cluster's control plane and, for standard tenants, its
+workers. Use dedicated infrastructure when a contract requires that boundary.
+
+Before onboarding a customer, verify that Customer A cannot route to Customer
+B's Service, read its Kubernetes Secrets or connect to its database. Confirm
+that each authenticated customer can still upload and retrieve its own files.
 
 Keep each bank's workload, databases, volumes, snapshots, encryption keys and customer-data logs in its approved country. Place the first bank in a provider-operated stack in its approved country, with dedicated workload and data resources. For the bank that owns its AWS account, deploy the same template into a dedicated VPC, cluster and database in that account. Use a narrowly scoped role trusted by the GitHub job with OIDC, subject to bank approval, or run deployment jobs under the bank's control. Keep infrastructure state and customer secrets in the approved account and region. Disable cross-region retention or replication unless the destination is approved.
 
