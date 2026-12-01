@@ -1,23 +1,47 @@
 # File Drop assessment
 
-This checkout targets a fresh standard EKS cluster in Stockholm. Run Terraform
-from the repository root using the assessment AWS identity. Copy the example
-inputs to terraform.tfvars and replace all three values with the approved
-account, durable IAM principal ARN, and operator IPv4 CIDR. Keep the local
-state in a persistent, private location.
+## Deploy from scratch
+
+Use AWS CLI, Terraform, kubectl, Docker with Buildx, and Python 3. Use the
+dedicated assessment AWS account and an identity that can provision resources,
+push images, read the database secret, and get Kubernetes access. The machine
+running kubectl must be able to reach the restricted EKS endpoint.
+
+From the repository root, copy `terraform.tfvars.example` to `terraform.tfvars`.
+Set the assessment account ID, the IAM principal ARN for EKS administration,
+and the operator IPv4 CIDR. Use the outbound IPv4 address of the machine
+running kubectl with a `/32` when appropriate. Keep the local Terraform state
+in a persistent, private location.
 
 ```sh
+aws sts get-caller-identity
 terraform init
 terraform validate
 terraform plan -out=filedrop.tfplan
 ```
 
-Review the saved plan before approving any apply. After an approved apply,
-run `bash deploy.sh <unique-image-tag>` from a machine with Docker Buildx,
-kubectl, AWS CLI, and access to the Kubernetes API. The script builds a Linux
-AMD64 image for the managed t3.medium workers. The service is reachable
-through `kubectl --context filedrop-filedrop -n filedrop port-forward svc/filedrop 8080:8080`.
+Review the saved plan first. Apply it only when the target account and
+proposed changes are correct, then deploy using a fresh image tag:
 
+```sh
+terraform apply filedrop.tfplan
+bash deploy.sh "filedrop-$(git rev-parse --short HEAD)"
+kubectl --context filedrop-filedrop -n filedrop port-forward svc/filedrop 8080:8080
+```
+
+The deployment script builds a Linux AMD64 image for the managed t3.medium
+workers. Choose a new tag for a new build. An existing tag reuses the image
+already in ECR.
+
+## Main choices and trade-offs
+
+| Choice | Why it fits the exercise |
+| --- | --- |
+| Standard EKS and a managed node group | Reuses the existing Terraform modules and lets AWS manage the control plane. The container runs as a non-root user. |
+| Private RDS PostgreSQL | Keeps metadata, database maintenance, and recovery independent of app rollouts. The deploy script reads the RDS-managed secret and supplies the connection string through a Kubernetes Secret. |
+| Encrypted gp3 EBS volume for file contents | Preserves the starter application's local-disk behavior. The single replica uses `Recreate` so the old pod stops before the new one mounts the volume. This causes a brief interruption during updates, and the volume binds the workload to one Availability Zone. |
+| ClusterIP and port-forward | Provides a private demonstration path. The app and its request path have no authentication. IAM controls operator access to AWS and Kubernetes. The starter application source is unchanged. |
+| Separate liveness and readiness probes | Liveness checks whether the process responds. Readiness also checks PostgreSQL and the data directory. When the database is unavailable, the Service stops routing new traffic to the unready pod. |
 
 ## Assessment deliverables
 
@@ -84,3 +108,18 @@ reproducible, traceable to a commit, and easy to roll back.
    plan for review and apply it through a protected workflow. Use encrypted
    remote state with locking so infrastructure changes are reviewable and
    app releases can run independently.
+
+
+### Upload reliability
+
+The current app writes file bytes under a generated UUID before committing
+metadata to PostgreSQL. A database error at that point can leave an orphaned
+file. If a commit result is ambiguous, check PostgreSQL for that UUID before
+cleaning up the bytes. A retry currently creates a new UUID and can duplicate
+a completed upload.
+
+With more time, add an idempotency key and a persisted upload state so retries
+can return the original file ID. Write to a temporary path and publish complete
+bytes atomically, then reconcile stale uploads by comparing filesystem entries
+with database records. Validate the recovery path with a deliberately
+interrupted upload and a retry using the same key.
