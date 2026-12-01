@@ -88,6 +88,20 @@ time-limited emergency access process. Rehearse a release and a restore
 together before going live. Apply each bank's residency rules to file data,
 database records, backups and logs containing customer data.
 
+### When the bank runs the deployment
+
+The bank provides a runner that can reach its private EKS endpoint and an
+approved role for that runner. It keeps Terraform state, images, secrets,
+and audit logs in its account and approved region. We supply the versioned
+deployment template, image digest, upgrade notes and smoke tests.
+
+The bank reviews and applies the Terraform plan, deploys the approved
+version, and keeps the release record. We help diagnose application issues
+and supply a compatible rollback version. Before the first production release,
+rehearse a deployment, a rollback, and a restore with the bank. This is the
+proposed production handoff. The assessment demo uses local Terraform state
+and an unauthenticated File Drop API.
+
 ### Storage and scale
 
 Start with one app replica and one EBS volume per standard customer. Grow

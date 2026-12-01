@@ -2,16 +2,29 @@
 
 ## Deploy from scratch
 
-Use AWS CLI, Terraform, kubectl, Docker with Buildx, and Python 3. Use the
-dedicated assessment AWS account and an identity that can provision resources,
-push images, read the database secret, and get Kubernetes access. The machine
-running kubectl must be able to reach the restricted EKS endpoint.
+Install Git, AWS CLI, Terraform, kubectl, Docker with Buildx, and Python 3.
+The smoke test also uses curl and jq. Sign in to the dedicated assessment
+AWS account. The deployer needs permission to provision resources, push
+images, read the database secret, and deploy to Kubernetes.
 
-From the repository root, copy `terraform.tfvars.example` to `terraform.tfvars`.
-Set the assessment account ID, the IAM principal ARN for EKS administration,
-and the operator IPv4 CIDR. Use the outbound IPv4 address of the machine
-running kubectl with a `/32` when appropriate. Keep the local Terraform state
-in a persistent, private location.
+```sh
+git clone https://github.com/alanvitaly7-arch/file-drop-assessment.git
+cd file-drop-assessment
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Open `terraform.tfvars` and replace all three example values:
+
+| Input | What to set |
+| --- | --- |
+| `assessment_account_id` | The 12-digit ID of the account authorized for the deployment. |
+| `cluster_admin_user` | The IAM role or user ARN that will administer EKS. For an assumed role, use its IAM role ARN in place of the temporary STS session ARN. |
+| `operator_cidr` | The allowed outbound IPv4 range for the machine or runner that will run kubectl. Use a single-IP `/32` when appropriate. |
+
+The default region is Stockholm (`eu-north-1`). These steps assume the fixed
+resource names are free. If File Drop already exists in the account, use
+its original Terraform state to manage it. Keep the state and saved plans
+private and out of Git.
 
 ```sh
 aws sts get-caller-identity
